@@ -26,7 +26,7 @@ FocusScope {
     readonly property var pages: ({
         general: ["position", "width", "showPreview", "showFooter"],
         appearance: ["density", "showIcons", "showSubtitles", "cardOpacity", "scrimOpacity"],
-        search: ["includeApps", "includeWindows", "includeCommands", "includeCalculator", "includeWeb", "webOnlyWhenNoResults", "maxResults", "webEngine"],
+        search: ["includeApps", "includeWindows", "includeCommands", "includeNativeMenu", "includeCalculator", "includeWeb", "webOnlyWhenNoResults", "maxResults", "webEngine"],
         behaviour: ["rememberUsage", "resetUsage", "resetAll"]
     })
 

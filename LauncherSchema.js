@@ -25,6 +25,7 @@ var specs = {
     scrimOpacity: { fallback: 42, min: 0, max: 85, step: 1 },
     includeApps: { fallback: true },
     includeCommands: { fallback: true },
+    includeNativeMenu: { fallback: true },
     includeWindows: { fallback: true },
     includeCalculator: { fallback: true },
     includeWeb: { fallback: true },

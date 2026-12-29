@@ -27,7 +27,16 @@
   "kind.command": "Command",
   "kind.window": "Window",
   "kind.calculator": "Calculator",
+  "kind.native": "Omarchy action",
   "kind.web": "Web",
+
+  "native.source": "Omarchy menu",
+  "native.action": "Run action",
+  "native.openInMenu": "Open in Omarchy menu",
+  "native.installed": "Installed",
+  "native.path": "Menu path",
+  "native.confirmAgain": "Press Enter again to confirm",
+  "native.providerDesc": "Opens this list in the native Omarchy menu.",
 
   "calc.subtitle": "%1 · press Enter to copy",
   "calc.description": "Evaluated locally as you type. Press Enter to copy the result to the clipboard.",
@@ -154,6 +163,9 @@
 
   "setting.includeCommands.label": "Quick commands",
   "setting.includeCommands.desc": "Search built-in Omarchy actions and launcher settings.",
+
+  "setting.includeNativeMenu.label": "Omarchy menu commands",
+  "setting.includeNativeMenu.desc": "Search actions from the native Omarchy menu: install, uninstall, plugins, update, learn and system.",
 
   "setting.includeCalculator.label": "Calculator",
   "setting.includeCalculator.desc": "Evaluate arithmetic as you type; press Enter to copy the result.",

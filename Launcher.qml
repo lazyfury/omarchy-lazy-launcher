@@ -9,6 +9,7 @@ import qs.Commons as Commons
 import qs.Ui
 import "LauncherModel.js" as Model
 import "LauncherSchema.js" as Schema
+import "NativeMenu.js" as NativeMenu
 
 // Lazy Launcher: a search-first launcher for Omarchy Shell. Super+Space
 // summons it through `omarchy-shell lazyfury.launcher toggle`; the same plugin
@@ -72,6 +73,15 @@ Item {
     property bool usageReady: false
     property var windowItems: []
 
+    // Native Omarchy menu bridge state
+    property var nativeCommands: []
+    property var nativeGuardResults: ({})
+    property bool nativeGuardsReady: false
+    property bool nativeGuardPending: false
+    property string pendingConfirmKey: ""
+
+    onSelectedIndexChanged: root.clearPendingConfirm()
+
     // ------------------------------------------------------------ settings
     function settingValue(name) {
         return Schema.read(root.pluginEntry, name)
@@ -92,6 +102,7 @@ Item {
     readonly property int scrimOpacity: root.readSetting("scrimOpacity")
     readonly property bool includeApps: root.readSetting("includeApps")
     readonly property bool includeCommands: root.readSetting("includeCommands")
+    readonly property bool includeNativeMenu: root.readSetting("includeNativeMenu")
     readonly property bool includeWindows: root.readSetting("includeWindows")
     readonly property bool includeCalculator: root.readSetting("includeCalculator")
     readonly property bool includeWeb: root.readSetting("includeWeb")
@@ -101,7 +112,7 @@ Item {
     readonly property bool rememberUsage: root.readSetting("rememberUsage")
 
     readonly property string searchSignature: [
-        root.includeApps, root.includeCommands, root.includeWindows,
+        root.includeApps, root.includeCommands, root.includeNativeMenu, root.includeWindows,
         root.includeCalculator, root.includeWeb, root.webOnlyWhenNoResults,
         root.maxResults, root.webEngine, root.rememberUsage
     ].join("|")
@@ -211,6 +222,16 @@ Item {
         return item.subtitleKey ? root.tr(item.subtitleKey, item.subtitle) : String(item.subtitle || "")
     }
 
+    function isPendingConfirm(item) {
+        return !!item && item.kind === "native" && root.pendingConfirmKey === item.key
+    }
+
+    function rowSubtitle(item) {
+        if (!item) return ""
+        if (root.isPendingConfirm(item)) return root.tr("native.confirmAgain")
+        return root.itemSubtitle(item)
+    }
+
     function itemKindLabel(item) {
         return item ? root.tr(item.kindLabelKey || "kind.command") : ""
     }
@@ -221,19 +242,26 @@ Item {
         if (item.kind === "command") return root.tr("command.source")
         if (item.kind === "window") return root.tr("window.source")
         if (item.kind === "calculator") return root.tr("calc.source")
+        if (item.kind === "native") return root.tr("native.source")
         if (item.kind === "web") return root.tr("web.source")
         return ""
     }
 
     function itemActionLabel(item) {
         if (!item) return ""
+        if (root.isPendingConfirm(item)) return root.tr("native.confirmAgain")
         if (item.kind === "command" && item.id === "settings") return root.tr("command.openSettings")
         return root.tr(item.actionLabelKey || "command.action")
+    }
+
+    function previewHasAction(item) {
+        return !!item && !(item.kind === "native" && item.nativeInstalled)
     }
 
     function previewDescription(item) {
         if (!item) return ""
         var desc = String(item.description || "").trim()
+        if (!desc && item.kind === "native" && item.nativeProvider) desc = root.tr("native.providerDesc")
         if (desc === root.itemSubtitle(item)) desc = ""
         return desc
     }
@@ -257,6 +285,8 @@ Item {
                 label: item.engine ? root.tr("web.query") : root.tr("web.url"),
                 value: item.engine ? (item.searchQuery || "") : (item.url || "")
             })
+        } else if (item.kind === "native") {
+            out.push({ label: root.tr("native.path"), value: item.path || item.subtitle || "" })
         }
         return out
     }
@@ -399,6 +429,153 @@ Item {
         if (root.opened && !root.settingsOpen) {
             root.rebuildKeepsSelection = true
             root.rebuild()
+        }
+    }
+
+    // ------------------------------------------------------------ native Omarchy menu
+    // The bridge reads Omarchy's shipped menu definitions, the user extension
+    // and the active language catalog, then flattens Install / Remove /
+    // Plugins / Update / Learn / System into searchable actions. Guarded rows
+    // stay hidden until one batched shell pass answers their when/checked/
+    // disabled expressions.
+    function clearPendingConfirm() {
+        if (root.pendingConfirmKey !== "") root.pendingConfirmKey = ""
+        if (pendingConfirmTimer.running) pendingConfirmTimer.stop()
+    }
+
+    function scheduleNativeRefresh() {
+        nativeRefreshTimer.restart()
+    }
+
+    function nativeTexts() {
+        return {
+            defaultRaw: nativeDefaultMenuFile.text() || "",
+            userRaw: nativeUserMenuFile.text() || "",
+            catalogRaw: nativeMenuCatalogFile.text() || ""
+        }
+    }
+
+    function nativeScanNow() {
+        var texts = root.nativeTexts()
+        return NativeMenu.scan(texts.defaultRaw, texts.userRaw, texts.catalogRaw, root.nativeGuardResults)
+    }
+
+    function applyNativeScan(scan) {
+        root.nativeCommands = root.nativeGuardsReady && scan ? scan.commands : []
+        if (root.opened && !root.settingsOpen) {
+            root.rebuildKeepsSelection = true
+            Qt.callLater(root.rebuild)
+        }
+    }
+
+    function refreshNativeMenu(reevaluate) {
+        var scan = root.nativeScanNow()
+        if (scan === null) return
+        root.nativeCommands = root.nativeGuardsReady ? scan.commands : []
+        if (reevaluate) root.runNativeGuards(scan.guards)
+        if (root.opened && !root.settingsOpen) {
+            root.rebuildKeepsSelection = true
+            Qt.callLater(root.rebuild)
+        }
+    }
+
+    function runNativeGuards(guards) {
+        var list = guards || []
+        if (list.length === 0) {
+            root.nativeGuardResults = ({})
+            root.nativeGuardsReady = true
+            var scan = root.nativeScanNow()
+            if (scan !== null) root.applyNativeScan(scan)
+            return
+        }
+        if (nativeGuardProc.running) {
+            root.nativeGuardPending = true
+            return
+        }
+        root.nativeGuardPending = false
+        nativeGuardProc.collected = ""
+        nativeGuardProc.command = ["bash", "-lc", NativeMenu.guardScript(list)]
+        nativeGuardProc.running = true
+    }
+
+    function scoredCopy(item, score) {
+        var copy = {}
+        for (var key in item) copy[key] = item[key]
+        copy.score = score
+        return copy
+    }
+
+    FileView {
+        id: nativeDefaultMenuFile
+        path: root.omarchyPath + "/default/omarchy/omarchy-menu.jsonc"
+        watchChanges: true
+        preload: true
+        printErrors: false
+        onLoaded: root.scheduleNativeRefresh()
+        onLoadFailed: root.scheduleNativeRefresh()
+        onFileChanged: Qt.callLater(nativeDefaultMenuFile.reload)
+    }
+
+    FileView {
+        id: nativeUserMenuFile
+        path: root.home + "/.config/omarchy/extensions/omarchy-menu.jsonc"
+        watchChanges: true
+        preload: true
+        printErrors: false
+        onLoaded: root.scheduleNativeRefresh()
+        onLoadFailed: root.scheduleNativeRefresh()
+        onFileChanged: Qt.callLater(nativeUserMenuFile.reload)
+    }
+
+    FileView {
+        id: nativeMenuCatalogFile
+        path: root.omarchyPath + "/default/i18n/" + Commons.I18n.language + "/menu.json"
+        watchChanges: true
+        preload: true
+        printErrors: false
+        onLoaded: root.scheduleNativeRefresh()
+        onLoadFailed: root.scheduleNativeRefresh()
+        onFileChanged: Qt.callLater(nativeMenuCatalogFile.reload)
+    }
+
+    Timer {
+        id: nativeRefreshTimer
+        interval: 40
+        repeat: false
+        onTriggered: root.refreshNativeMenu(true)
+    }
+
+    Timer {
+        id: pendingConfirmTimer
+        interval: 4000
+        repeat: false
+        onTriggered: root.pendingConfirmKey = ""
+    }
+
+    Process {
+        id: nativeGuardProc
+        property string collected: ""
+        stdout: SplitParser {
+            onRead: function(line) {
+                nativeGuardProc.collected += line + "\n"
+            }
+        }
+        onExited: function(exitCode, exitStatus) {
+            if (exitCode !== 0 || exitStatus !== 0) {
+                if (root.nativeGuardPending) {
+                    root.nativeGuardPending = false
+                    Qt.callLater(function() { root.refreshNativeMenu(true) })
+                }
+                return
+            }
+            root.nativeGuardResults = NativeMenu.parseGuardOutput(nativeGuardProc.collected)
+            root.nativeGuardsReady = true
+            var scan = root.nativeScanNow()
+            if (scan !== null) root.applyNativeScan(scan)
+            if (root.nativeGuardPending) {
+                root.nativeGuardPending = false
+                Qt.callLater(function() { root.refreshNativeMenu(true) })
+            }
         }
     }
 
@@ -672,6 +849,15 @@ Item {
             }
         }
 
+        if (root.includeNativeMenu && root.nativeCommands.length > 0) {
+            for (var n = 0; n < root.nativeCommands.length; n++) {
+                var nativeItem = root.nativeCommands[n]
+                var nativeScore = Model.scoreMatch(nativeItem.matchTitle || nativeItem.title, nativeItem.searchText, query)
+                if (nativeScore < 0) continue
+                candidates.push(root.scoredCopy(nativeItem, nativeScore))
+            }
+        }
+
         var localCount = candidates.length
         var webEligible = root.includeWeb && (localCount === 0 || !root.webOnlyWhenNoResults)
         var limit = Math.max(1, root.maxResults - (webEligible ? 1 : 0))
@@ -683,8 +869,10 @@ Item {
             command: "group.commands",
             web: "group.web"
         }
-        for (var g = 0; g < groups.length; g++)
-            groups[g].titleKey = titleKeys[groups[g].kind] || "group.commands"
+        for (var g = 0; g < groups.length; g++) {
+            if (!groups[g].title)
+                groups[g].titleKey = titleKeys[groups[g].kind] || "group.commands"
+        }
         if (webEligible) groups.push({ kind: "web", titleKey: "group.web", items: [root.webItem(query)] })
         return groups
     }
@@ -705,7 +893,12 @@ Item {
         for (var g = 0; g < groups.length; g++) {
             var group = groups[g]
             if (!group.items || group.items.length === 0) continue
-            rows.push({ type: "header", key: "header:" + group.kind, titleKey: group.titleKey })
+            rows.push({
+                type: "header",
+                key: "header:" + (group.key || group.kind),
+                titleKey: group.titleKey || "",
+                title: group.title || ""
+            })
             for (var i = 0; i < group.items.length; i++) {
                 var item = group.items[i]
                 var index = items.length
@@ -787,6 +980,7 @@ Item {
         }
         var wantsSettings = payload.settings === true || payload.page === "settings" || typeof payload.category === "string"
 
+        root.clearPendingConfirm()
         root.settingsOpen = false
         root.filterText = ""
         if (searchInput.text !== "") searchInput.text = ""
@@ -798,6 +992,7 @@ Item {
         if (root.appLibrary && typeof root.appLibrary.refreshIcons === "function") root.appLibrary.refreshIcons()
         root.refreshWindows()
         root.rebuild()
+        root.refreshNativeMenu(true)
 
         if (wantsSettings) {
             root.settingsOpen = true
@@ -811,6 +1006,7 @@ Item {
     }
 
     function close() {
+        root.clearPendingConfirm()
         root.opened = false
         root.settingsOpen = false
     }
@@ -857,6 +1053,7 @@ Item {
     function setQuery(text) {
         var next = String(text === undefined || text === null ? "" : text)
         if (root.filterText === next) return
+        root.clearPendingConfirm()
         root.filterText = next
         root.rebuildKeepsSelection = false
         root.selectedIndex = 0
@@ -920,6 +1117,20 @@ Item {
 
     function activateItem(item) {
         if (!item) return
+
+        if (item.kind === "native") {
+            if (item.nativeInstalled) return
+            if (item.confirm && root.pendingConfirmKey !== item.key) {
+                root.pendingConfirmKey = item.key
+                pendingConfirmTimer.restart()
+                return
+            }
+            root.clearPendingConfirm()
+            if (!item.rawAction) return
+            root.dismiss()
+            Util.execDetached(item.rawAction)
+            return
+        }
 
         if (item.kind === "app") {
             root.recordUsage(item)
@@ -1223,7 +1434,9 @@ Item {
                                                 textFormat: Text.PlainText
                                                 text: rowDelegate.isHeader && rowDelegate.modelData && rowDelegate.modelData.titleKey
                                                     ? root.tr(rowDelegate.modelData.titleKey).toUpperCase()
-                                                    : ""
+                                                    : (rowDelegate.isHeader && rowDelegate.modelData && rowDelegate.modelData.title
+                                                        ? String(rowDelegate.modelData.title).toUpperCase()
+                                                        : "")
                                                 color: root.subtleForeground
                                                 font.family: Style.font.menuFamily
                                                 font.pixelSize: Style.font.caption
@@ -1283,9 +1496,9 @@ Item {
 
                                                     Text {
                                                         width: parent.width
-                                                        visible: root.showSubtitles && root.itemSubtitle(rowDelegate.item) !== ""
+                                                        visible: root.showSubtitles && root.rowSubtitle(rowDelegate.item) !== ""
                                                         textFormat: Text.PlainText
-                                                        text: root.showSubtitles ? root.itemSubtitle(rowDelegate.item) : ""
+                                                        text: root.showSubtitles ? root.rowSubtitle(rowDelegate.item) : ""
                                                         color: rowDelegate.selected ? Util.alpha(root.selectedFgColor, 0.74) : root.mutedForeground
                                                         font.family: Style.font.menuFamily
                                                         font.pixelSize: Style.font.caption
@@ -1514,7 +1727,7 @@ Item {
 
                                     Text {
                                         width: parent.width
-                                        visible: previewPane.item !== null
+                                        visible: root.previewHasAction(previewPane.item)
                                         textFormat: Text.PlainText
                                         text: root.tr("preview.actions").toUpperCase()
                                         color: root.subtleForeground
@@ -1526,7 +1739,7 @@ Item {
                                     CornerRectangle {
                                         width: parent.width
                                         height: Style.space(34)
-                                        visible: previewPane.item !== null
+                                        visible: root.previewHasAction(previewPane.item)
                                         radius: Style.cornerRadius
                                         color: Util.alpha(root.foreground, 0.055)
                                         border.width: 1
@@ -1542,7 +1755,7 @@ Item {
                                                 Layout.alignment: Qt.AlignVCenter
                                                 textFormat: Text.PlainText
                                                 text: "↵"
-                                                color: root.accent
+                                                color: root.isPendingConfirm(previewPane.item) ? Commons.Color.urgent : root.accent
                                                 font.family: Style.font.menuFamily
                                                 font.pixelSize: Style.font.title
                                             }
@@ -1552,7 +1765,7 @@ Item {
                                                 Layout.alignment: Qt.AlignVCenter
                                                 textFormat: Text.PlainText
                                                 text: previewPane.item ? root.itemActionLabel(previewPane.item) : ""
-                                                color: root.foreground
+                                                color: root.isPendingConfirm(previewPane.item) ? Commons.Color.urgent : root.foreground
                                                 font.family: Style.font.menuFamily
                                                 font.pixelSize: Style.font.bodySmall
                                                 elide: Text.ElideRight

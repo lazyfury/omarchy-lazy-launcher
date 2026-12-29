@@ -27,7 +27,16 @@
   "kind.command": "命令",
   "kind.window": "窗口",
   "kind.calculator": "计算器",
+  "kind.native": "Omarchy 操作",
   "kind.web": "网页",
+
+  "native.source": "Omarchy 菜单",
+  "native.action": "执行操作",
+  "native.openInMenu": "在 Omarchy 菜单中打开",
+  "native.installed": "已安装",
+  "native.path": "菜单路径",
+  "native.confirmAgain": "再按一次回车确认",
+  "native.providerDesc": "在原生 Omarchy 菜单中打开这个列表。",
 
   "calc.subtitle": "%1 · 按回车复制结果",
   "calc.description": "在本地即时计算。按回车即可把结果复制到剪贴板。",
@@ -154,6 +163,9 @@
 
   "setting.includeCommands.label": "快捷命令",
   "setting.includeCommands.desc": "搜索内置的 Omarchy 操作与启动器设置。",
+
+  "setting.includeNativeMenu.label": "Omarchy 菜单命令",
+  "setting.includeNativeMenu.desc": "搜索原生 Omarchy 菜单里的操作：安装、卸载、插件、更新、学习与系统。",
 
   "setting.includeCalculator.label": "计算器",
   "setting.includeCalculator.desc": "输入算式即时计算，按回车即可复制结果。",

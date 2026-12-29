@@ -11,6 +11,7 @@ Omarchy 的搜索优先启动器（命令面板）：应用、快捷命令、窗
 - **搜索优先**：打开即输入，一个列表混合应用、快捷命令、打开的窗口、计算结果和网页回退。
 - **应用**：读取 Omarchy 的应用库（含隐藏规则、图标和终端应用启动方式）；搜索为空时在快捷命令下方列出全部已安装应用，可滚动或用方向键浏览；经常使用的应用会靠前。
 - **快捷命令**：启动器设置、Omarchy 菜单、剪贴板历史、更换主题/壁纸、电源菜单、系统设置、截图、表情选择器、快捷键、手册、锁屏。
+- **原生 Omarchy 菜单命令**：动态读取 `omarchy-menu.jsonc`（含用户扩展和当前语言目录），把原生菜单里的 **安装（Install）**、**移除/卸载（Remove）**、**插件（Plugins）**、**更新（Update）**、**学习（Learn）**、**系统（System）** 拆成可搜索条目，支持 `install chrome`、`uninstall chrome`、`plugs`、`update shell`、`system` 等中英文查询。`when` / `checked` / `disabled` 条件通过一次批量 shell 检查求值：已安装的安装项显示 `✓` 且不可重复执行；卸载、系统电源和重置配置等危险操作需要再按一次回车确认；内核、快照等原生动态列表会转到 Omarchy 菜单打开。
 - **打开的窗口**：搜索所有工作区里的窗口，回车直接切换并聚焦（`hyprctl clients`）。
 - **计算器**：输入 `2+3*4`、`sqrt(144)+5`、`15% * 200`、`2^10` 等即时求值，回车复制结果到剪贴板。支持 `+ - * / ^ %`、括号、`pi`/`e`，以及 `sqrt cbrt abs round floor ceil ln log sin cos tan asin acos atan exp min max`。
 - **网页回退**：没有本地结果（或关闭“仅在无本地结果时”）时，提供网页搜索；输入 `example.com` 这类地址时直接提供“在浏览器中打开”。搜索引擎可选 Google、DuckDuckGo、Brave。
@@ -77,7 +78,7 @@ hyprctl reload && hyprctl configerrors
 | --- | --- |
 | 通用 | 打开位置（顶部/居中）、窗口宽度（紧凑/舒适/宽屏）、详情面板、底部快捷键 |
 | 外观 | 行密度、显示图标、显示副标题、卡片不透明度（70–100%）、背景压暗（0–85%） |
-| 搜索 | 应用程序、打开的窗口、快捷命令、计算器、网页回退、仅在无本地结果时、最大结果数（4–12）、搜索引擎 |
+| 搜索 | 应用程序、打开的窗口、快捷命令、Omarchy 菜单命令（Install / Remove / Plugins / Update / Learn / System）、计算器、网页回退、仅在无本地结果时、最大结果数（4–12）、搜索引擎 |
 | 行为 | 从使用中学习、清除使用记录、重置全部设置（二次确认） |
 
 ## IPC
@@ -105,6 +106,7 @@ omarchy-shell lazyfury.launcher ping                 # 返回 ok
 | `LauncherSettingsStore.qml` | 读取并确认 `shell.json` 中的插件设置 |
 | `LauncherSchema.js` | 设置默认值、校验与枚举/步进工具 |
 | `LauncherModel.js` | 内置命令、模糊匹配、分组排序、计算器、URL 与搜索引擎 |
+| `NativeMenu.js` | 解析原生 `omarchy-menu.jsonc` 与语言目录，扁平化六大分区并生成/解析批量条件检查脚本 |
 | `LauncherKeyHint.qml` / `LauncherIcon.qml` | 底部按键提示、结果图标块 |
 | `i18n/en.json`, `i18n/zh-CN.json` | 界面文案 |
 | `tests/test-model.js` | 纯逻辑测试：`node tests/test-model.js` |

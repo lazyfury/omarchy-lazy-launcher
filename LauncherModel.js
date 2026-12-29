@@ -151,6 +151,22 @@ function isSubsequence(needle, haystack) {
     return n === needle.length;
 }
 
+// A Latin search term has to start a word in the haystack, so "install" does
+// not match "uninstall" and "lock" does not match "block". Prefixes are fine
+// ("term" still finds "Terminal"), as are non-Latin substrings.
+function termOccurs(haystack, term) {
+    if (!term) return false;
+    if (!/^[a-z0-9]+$/.test(term)) return haystack.indexOf(term) !== -1;
+    var from = 0;
+    while (from <= haystack.length) {
+        var at = haystack.indexOf(term, from);
+        if (at < 0) return false;
+        if (at === 0 || !/[a-z0-9]/.test(haystack.charAt(at - 1))) return true;
+        from = at + 1;
+    }
+    return false;
+}
+
 // Score how well `title` and its searchable `haystack` answer `query`.
 // Returns -1 when some query term is missing everywhere, otherwise a positive
 // relevance where exact and prefix title matches beat body matches, acronyms
@@ -168,7 +184,7 @@ function scoreMatch(title, haystack, query) {
     for (var i = 0; i < terms.length; i++) {
         var term = terms[i];
         if (!term) continue;
-        if (h.indexOf(term) !== -1 || acr.indexOf(term) !== -1) continue;
+        if (termOccurs(h, term) || acr.indexOf(term) !== -1) continue;
         // A single loosely spelled term may still match the title as a
         // subsequence ("trmnl" -> "Terminal").
         if (terms.length === 1 && term.length >= 2 && isSubsequence(term, t)) {
@@ -211,11 +227,12 @@ function usageBoost(usage, key, now) {
     return Math.min(150, boost);
 }
 
-var KIND_RANK = { calculator: 0, app: 1, window: 2, command: 3, web: 4 };
+var KIND_RANK = { calculator: 0, app: 1, window: 2, command: 3, native: 4, web: 5 };
 
-// Pick the best `maxResults` candidates overall, then group them by kind.
-// Groups are ordered by their strongest result so the first row in the list
-// is always the top-ranked answer, whichever source it came from.
+// Pick the best `maxResults` candidates overall, then group them by kind (or
+// by `group` when an item belongs to a named subgroup, such as native menu
+// sections). Groups are ordered by their strongest result so the first row in
+// the list is always the top-ranked answer, whichever source it came from.
 function groupCandidates(candidates, maxResults) {
     var sorted = candidates.slice().sort(function(a, b) {
         if (b.score !== a.score) return b.score - a.score;
@@ -225,14 +242,21 @@ function groupCandidates(candidates, maxResults) {
 
     var limit = Math.max(1, Number(maxResults) || 8);
     var picked = sorted.slice(0, limit);
-    var byKind = {};
+    var byGroup = {};
     var groups = [];
     for (var i = 0; i < picked.length; i++) {
         var item = picked[i];
-        var group = byKind[item.kind];
+        var groupKey = item.group || item.kind;
+        var group = byGroup[groupKey];
         if (!group) {
-            group = { kind: item.kind, items: [], topScore: item.score };
-            byKind[item.kind] = group;
+            group = {
+                key: groupKey,
+                kind: item.kind,
+                title: item.groupTitle || "",
+                items: [],
+                topScore: item.score
+            };
+            byGroup[groupKey] = group;
             groups.push(group);
         }
         group.items.push(item);
