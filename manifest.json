@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "lazyfury.launcher",
+  "name": "Lazy Launcher",
+  "version": "1.0.0",
+  "author": "lazyfury",
+  "license": "MIT",
+  "description": "A search-first launcher: apps, commands, open windows, calculator and web fallback, with a detailed settings panel on Super+Space.",
+  "kinds": [
+    "menu"
+  ],
+  "keepLoaded": true,
+  "entryPoints": {
+    "menu": "Launcher.qml"
+  }
+}
